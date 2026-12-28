@@ -90,7 +90,7 @@ Je Versuch App-Version, Inhalt, Audiopegel, Empfang, Versatz und Aussetzer erfas
 
 - [ ] Bestehende Sonos-, Netzwerk- und Streamtests übernehmen. Tests für die abgelehnte Aufnahmefreigabe, gespeicherte Aus-Stellung und Lautstärkesteuerung, widerrufene ADB-Kopplung, Quellenwechsel, falsche UDN, IP-Wechsel und abgebrochenen Wiederverbindungsversuch ergänzen.
 - [ ] Referenzbuild unter Linux mit `sh gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` prüfen. Bei Einführung einer TV-Variante die Tasknamen entsprechend anpassen. Test- und Release-Schlüssel trennen.
-- [ ] Nur bei bestandenem Gerätetest eine private, versionierte APK samt SHA-256-Prüfsumme, Signaturfingerabdruck und Testergebnissen bereitstellen. Keine Schlüssel oder persönlichen Protokolle veröffentlichen.
+- [ ] Öffentliche Test-APK mit Prüfsumme und Signaturfingerabdruck als Vorabversion kennzeichnen. Erst nach Gerätetest als stabil einstufen. Keine Schlüssel oder persönlichen Protokolle veröffentlichen.
 - [ ] Rückweg testen — Übertragung stoppen, lokale Kopplung aufheben, bei Bedarf drahtloses Debugging deaktivieren, TV-App deinstallieren und ursprünglichen TV-Ton wieder einschalten. Die Lampe bleibt im Sonos-System.
 
 ## Testprotokoll für die PGB 4000

@@ -18,28 +18,56 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - uses: android-actions/setup-android@v3
-      - run: sh tv/check/run.sh
-      - run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
-      - run: sh gradlew --no-daemon :tv:assembleDebug :tv:lintDebug
-      - run: sh gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-        name: Check upstream reference separately
-        continue-on-error: true
-      - name: Verify the test APK
+      - name: Use preinstalled SDK tools
         run: |
-          cd tv/build/outputs/apk/debug
-          cp tv-debug.apk Sunus-TV-test.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs Sunus-TV-test.apk | tee signer.txt
-          test "$(apkanalyzer manifest application-id Sunus-TV-test.apk)" = de.kugelblytz.sunustv
-          sha256sum Sunus-TV-test.apk > SHA256SUMS
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
+      - run: sh tv/check/run.sh
+      - run: sh gradlew --no-daemon :tv:assembleRelease :tv:lintRelease
+      - name: Sign and verify the non-debuggable preview
         shell: bash
+        run: |
+          mkdir dist
+          key="$RUNNER_TEMP/tv-preview.p12"
+          trap 'rm -f "$key"' EXIT
+          export PREVIEW_PASS="$(openssl rand -hex 32)"
+          keytool -genkeypair -keystore "$key" -alias preview -storetype PKCS12 \
+            -storepass:env PREVIEW_PASS -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Sunus TV Test"
+          apk="Sunus-TV-test.apk"
+          apksigner sign --ks "$key" --ks-pass env:PREVIEW_PASS --out "dist/$apk" tv/build/outputs/apk/release/tv-release-unsigned.apk
+          cd dist
+          apksigner verify --print-certs "$apk" | tee signer.txt
+          test "$(apkanalyzer manifest application-id "$apk")" = de.kugelblytz.sunustv
+          test "$(apkanalyzer manifest debuggable "$apk")" = false
+          sha256sum "$apk" | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
-        if: github.event.repository.private == true
         with:
           name: Sunus-TV-test
           path: |
-            tv/build/outputs/apk/debug/Sunus-TV-test.apk
-            tv/build/outputs/apk/debug/SHA256SUMS
-            tv/build/outputs/apk/debug/signer.txt
+            dist/Sunus-TV-test.apk
+            dist/SHA256SUMS
+            dist/signer.txt
           if-no-files-found: error
           retention-days: 7
+
+  preview:
+    needs: android
+    if: github.repository == 'kugelblytz/sunus-google-tv' && github.ref == 'refs/heads/feature/google-tv' && startsWith(github.event.head_commit.message, '[tv-preview]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: Sunus-TV-test
+      - name: Publish the verified APK as a public prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS
+          tag="tv-0.1.0-test.$GITHUB_RUN_NUMBER"
+          gh release create "$tag" Sunus-TV-test.apk SHA256SUMS signer.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Sunus TV · Test $GITHUB_RUN_NUMBER" \
+            --notes "Experimentelle TV-Version ab Android 13 für einen einzelnen Sonos-Lautsprecher. Noch kein Gerätetest. Nur für vertrauenswürdige Heimnetze, Ton per unverschlüsseltem HTTP. Lokales ADB ist optional und gewährt weitreichende Rechte. Diese Testversion hat einen eigenen Signaturschlüssel. Ein späterer Wechsel kann eine Neuinstallation erfordern. Anleitung und Quellcode: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/tv/README.md"
