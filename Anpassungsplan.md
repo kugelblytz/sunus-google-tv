@@ -10,7 +10,7 @@
 
 Die Kopplung mit lokalem ADB und die Wahl der Lampe gehören zur Ersteinrichtung. Der Nutzer öffnet seine Apps wie gewohnt über Google TV. ARD, ZDF, ARTE und YouTube sind Testfälle. Es gibt keine Senderliste oder Einzelkonfiguration pro App. Andere HDMI-Quellen liegen außerhalb des Ziels.
 
-**Stand** — Der Branch `plan/google-tv` enthält den Plan und ein Testprotokoll. Die Android-App ist im Ausgangszustand. Es gibt noch keine angepasste APK und keine Messung auf dem Zielgerät.
+**Stand** — Der Zweig feature/google-tv enthält eine [erste TV-Implementierung](tv/README.md). Die Checklisten unten bleiben bis zur jeweiligen Prüfung offen. Eine Messung auf der Box und der Lampe steht aus.
 
 ## Entscheidung vor dem Umbau
 

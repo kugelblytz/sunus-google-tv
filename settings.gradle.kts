@@ -20,3 +20,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "SonosLive"
 include(":app")
+include(":tv")
