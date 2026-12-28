@@ -2,8 +2,8 @@ plugins { id("com.android.application") }
 
 // Reuse the four original Java files only. The phone UI, Kotlin services,
 // grantSelf, network scanner and unrelated features never enter this APK.
-val shared = layout.buildDirectory.dir("generated/sunus")
-val importSunus by tasks.registering(Sync::class) {
+val shared = layout.buildDirectory.dir("generated/sunus").get().asFile
+val importSunus = tasks.register<Sync>("importSunus") {
     into(shared)
     from("../app/src/main/java") {
         include("de/tomkainz/sonoslive/adb/AdbKeyManager.java", "de/tomkainz/sonoslive/shell/*.java")
@@ -27,9 +27,9 @@ android {
         versionName = "0.1.0-test"
     }
     sourceSets["main"].apply {
-        java.srcDir(shared.map { it.dir("java") })
-        res.srcDir(shared.map { it.dir("res") })
-        assets.srcDir(shared.map { it.dir("assets") })
+        java.srcDir(shared.resolve("java"))
+        res.srcDir(shared.resolve("res"))
+        assets.srcDir(shared.resolve("assets"))
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
