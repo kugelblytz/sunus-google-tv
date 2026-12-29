@@ -38,7 +38,7 @@ jobs:
           apksigner sign --ks "$key" --ks-pass env:PREVIEW_PASS --out "dist/$apk" tv/build/outputs/apk/release/tv-release-unsigned.apk
           cd dist
           apksigner verify --print-certs "$apk" | tee signer.txt
-          test "$(apkanalyzer manifest application-id "$apk")" = de.kugelblytz.sunustv
+          test "$(apkanalyzer manifest application-id "$apk")" = de.kugelblytz.sunustv.test2
           test "$(apkanalyzer manifest debuggable "$apk")" = false
           sha256sum "$apk" | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -66,8 +66,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS
-          tag="tv-0.1.0-test.$GITHUB_RUN_NUMBER"
+          tag="tv-0.1.1-test.$GITHUB_RUN_NUMBER"
           gh release create "$tag" Sunus-TV-test.apk SHA256SUMS signer.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "Sunus TV · Test $GITHUB_RUN_NUMBER" \
-            --notes "Experimentelle TV-Version ab Android 13 für einen einzelnen Sonos-Lautsprecher. Noch kein Gerätetest. Nur für vertrauenswürdige Heimnetze, Ton per unverschlüsseltem HTTP. Lokales ADB ist optional und gewährt weitreichende Rechte. Diese Testversion hat einen eigenen Signaturschlüssel. Ein späterer Wechsel kann eine Neuinstallation erfordern. Anleitung und Quellcode: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/tv/README.md"
+            --title "Sunus TV Test 2 · 0.1.1 · Build $GITHUB_RUN_NUMBER" \
+            --notes "Neue Verbindungsprüfung, neben Version 0.1.0 installierbar. Experimentelle TV-Version ab Android 13 für einen einzelnen Sonos-Lautsprecher. Noch kein Gerätetest. Nur für vertrauenswürdige Heimnetze, Ton per unverschlüsseltem HTTP. Lokales ADB ist optional und gewährt weitreichende Rechte. Diese Testversion hat einen eigenen Signaturschlüssel. Ein späterer Wechsel kann eine Neuinstallation erfordern. Anleitung und Quellcode: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/tv/README.md"

@@ -21,7 +21,7 @@ public final class TvActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private SharedPreferences p;
     private TextView room, state, volume;
-    private Button toggle, select, mode, unlink, minus, plus;
+    private Button toggle, select, mode, unlink, minus, plus, diagnose;
     private boolean searching, changing, awaiting;
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -78,7 +78,7 @@ public final class TvActivity extends Activity {
         root.setGravity(Gravity.CENTER);
         root.setPadding(dp(24), dp(20), dp(24), dp(20));
         scroll.addView(root);
-        text(root, "SUNUS   /   TV", 15, MINT).setLetterSpacing(.15f);
+        text(root, "SUNUS   /   TV     0.1.1", 15, MINT).setLetterSpacing(.15f);
         room = text(root, "", 27, Color.WHITE);
         room.setMaxLines(2);
         state = text(root, "", 16, LIGHT);
@@ -94,6 +94,7 @@ public final class TvActivity extends Activity {
         volume = text(sound, "Lautstärke  –", 16, LIGHT);
         volume.setWidth(dp(178));
         plus = button(sound, "+", 66, () -> adjust(1));
+        diagnose = button(root, "Verbindung prüfen", 330, () -> adjust(0));
         LinearLayout setup = row(root);
         select = button(setup, "Lampe wählen", 180, this::search);
         mode = button(setup, "Tonquelle", 230, this::choose);
@@ -103,7 +104,7 @@ public final class TvActivity extends Activity {
         setContentView(scroll);
         render();
         toggle.requestFocus();
-        if (saved == null && !id().isEmpty()) adjust(0);
+        if (!AudioService.running && !id().isEmpty()) adjust(0);
     }
 
     private String id() { return p.getString("id", ""); }
@@ -122,6 +123,8 @@ public final class TvActivity extends Activity {
             b.setEnabled(!on && !searching && !awaiting);
             b.setAlpha(b.isEnabled() ? 1f : .45f);
         }
+        diagnose.setEnabled(lamp && !changing && !searching && !awaiting && !on);
+        diagnose.setAlpha(diagnose.isEnabled() ? 1f : .45f);
         minus.setEnabled(lamp);
         plus.setEnabled(lamp);
     }
@@ -163,16 +166,31 @@ public final class TvActivity extends Activity {
         String id = id();
         if (id.isEmpty() || changing || searching) return;
         changing = true;
+        volume.setText("Prüfe …");
+        if (!AudioService.running) PairReply.message(this, "Prüfe die gespeicherte Lampe …");
         io.execute(() -> {
-            String label;
+            String label = "Keine Antwort";
+            String detail;
+            String step = "Geräteinfo";
             try {
                 Speaker lamp = Speaker.resolve(p.getString("ip", ""), id);
-                if (Thread.currentThread().isInterrupted() || !id.equals(id())) return;
+                if (Thread.currentThread().isInterrupted() || !id.equals(id())) throw new InterruptedException();
+                p.edit().putString("ip", lamp.ip.getHostAddress()).apply();
+                step = "GetVolume";
                 int level = delta == 0 ? lamp.volume() : lamp.changeVolume(delta);
                 label = "Lautstärke  " + level;
-            } catch (Exception error) { label = "Nicht erreichbar"; }
-            String result = label;
-            ui.post(() -> { changing = false; if (id.equals(id())) volume.setText(result); });
+                step = "GetTransportInfo";
+                if (delta == 0) lamp.transportState();
+                detail = delta == 0 ? "Lampe antwortet · Lautstärke und Wiedergabestatus lesbar" : "Lautstärke geändert";
+            } catch (Exception error) { detail = Speaker.explain(error, step); }
+            String result = label, report = detail;
+            ui.post(() -> {
+                changing = false;
+                if (isDestroyed() || !id.equals(id())) return;
+                volume.setText(result);
+                if (!AudioService.running && !awaiting) PairReply.message(this, report);
+                render();
+            });
         });
     }
 
@@ -183,8 +201,7 @@ public final class TvActivity extends Activity {
                         "Standard · Android-Freigabe pro Sitzung"}, (d, index) -> {
                     PairReply.cancel(this);
                     if (index == 0 && !paired) { pairingInfo(); return; }
-                    p.edit().putBoolean("local", index == 0).putBoolean("wanted", false)
-                            .putString("message", "Aus").apply();
+                    p.edit().putBoolean("local", index == 0).putBoolean("wanted", false).apply();
                     toggle.requestFocus();
                 }).show();
     }

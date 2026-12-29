@@ -1,6 +1,10 @@
 # Sunus TV für PEAQ PGB 4000 und eine SYMFONISK-Lampe
 
-Experimentelle Android-TV-App ab Android 13. Paket `de.kugelblytz.sunustv`. Ziel ist Android TV 14. Dieses Modul verwendet aus der ursprünglichen App den ADB-Schlüsselmanager, den Aufnahmehelfer, Grafiken und Lizenztexte. Die ursprüngliche App bleibt separat.
+Experimentelle Android-TV-App ab Android 13. Paket `de.kugelblytz.sunustv.test2`. Ziel ist Android TV 14. Dieses Modul verwendet aus der ursprünglichen App den ADB-Schlüsselmanager, den Aufnahmehelfer, Grafiken und Lizenztexte. Die ursprüngliche App bleibt separat.
+
+## Verbindungsprüfung in Test 2
+
+**Sunus TV Test 2** kann neben der ersten Version installiert werden. Eine alte Übertragung vorher ausschalten. Lampe auswählen, Standard wählen und **Verbindung prüfen** drücken. Die Prüfung liest Gerätekennung, Lautstärke und Wiedergabestatus. Sie startet keine Aufnahme und ändert weder Quelle noch Lautstärke. Die Anzeige nennt bei einem Fehler die fehlgeschlagene Abfrage und gegebenenfalls HTTP- und UPnP-Fehlernummern. Nur diese Zeile zur Diagnose weitergeben. Bei Erfolg auf **Einschalten** drücken. Die eigentliche Audiowiedergabe benötigt zusätzlich eine Verbindung von der Lampe zurück zur Box.
 
 ## Erstes Ausprobieren
 

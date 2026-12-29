@@ -49,10 +49,20 @@ public class Check {
         AtomicReference<String> id = new AtomicReference<>("uuid:RINCON_123");
         AtomicReference<String> uri = new AtomicReference<>("");
         AtomicInteger vol = new AtomicInteger(20), stops = new AtomicInteger(), plays = new AtomicInteger();
+        AtomicInteger fault = new AtomicInteger();
+        AtomicBoolean validXml = new AtomicBoolean(true);
         fake.createContext("/", e -> {
             String action = e.getRequestHeaders().getFirst("SOAPACTION");
             String body = new String(e.getRequestBody().readAllBytes(), UTF_8);
             String reply = "";
+            if (action != null && !body.startsWith("<?xml version=")) validXml.set(false);
+            if (action != null && action.contains("#GetVolume") && fault.get() != 0) {
+                String error = "<Fault><errorCode>701</errorCode><text>secret</text></Fault>";
+                byte[] data = error.getBytes(UTF_8);
+                e.sendResponseHeaders(fault.get(), data.length);
+                try (OutputStream out = e.getResponseBody()) { out.write(data); }
+                return;
+            }
             if (action == null && e.getRequestURI().getPath().equals("/xml/device_description.xml"))
                 reply = "<UDN>" + id + "</UDN><roomName>TV</roomName><modelName>SYMFONISK</modelName>";
             else if (action == null || !body.contains("<InstanceID>0</InstanceID>")) { e.sendResponseHeaders(400, -1); return; }
@@ -60,9 +70,16 @@ public class Check {
             else if (action.contains("#SetVolume")) vol.set(Integer.parseInt(body.split("<DesiredVolume>")[1].split("<")[0]));
             else if (action.contains("#SetAVTransportURI")) uri.set(body.split("<CurrentURI>")[1].split("<")[0]);
             else if (action.contains("#GetMediaInfo")) reply = "<CurrentURI>" + uri + "</CurrentURI>";
-            else if (action.contains("#Play")) plays.incrementAndGet();
+            else if (action.contains("#Play")) {
+                plays.incrementAndGet();
+                try { Thread.sleep(2100); } catch (InterruptedException interrupted) { return; }
+            } else if (action.contains("#GetTransportInfo")) {
+                reply = "<t:CurrentTransportState xmlns:t=\"urn:test\">PLAYING</t:CurrentTransportState>";
+            }
             else if (action.contains("#Stop")) stops.incrementAndGet();
-            byte[] data = ("<root xmlns=\"urn:test\">" + reply + "</root>").getBytes(UTF_8);
+            byte[] data = ("\uFEFF<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">" +
+                    "<s:Body><u:Response xmlns:u=\"urn:test\">" + reply +
+                    "</u:Response></s:Body></s:Envelope>").getBytes(UTF_8);
             e.sendResponseHeaders(200, data.length);
             try (OutputStream out = e.getResponseBody()) { out.write(data); }
         });
@@ -73,6 +90,16 @@ public class Check {
             String url = "http://127.0.0.1:8123/session/live.wav";
             s.play(url);
             check(plays.get() == 1 && s.owns(url) && vol.get() == 20);
+            check(validXml.get());
+            check("PLAYING".equals(s.transportState()));
+            fault.set(500);
+            try { s.volume(); throw new AssertionError(); }
+            catch (Speaker.Problem error) {
+                check(!error.retry && "GetVolume · HTTP 500 · UPnP 701".equals(error.getMessage()));
+                check(!Speaker.explain(error, "x").contains("secret"));
+            }
+            fault.set(0);
+            check(Speaker.explain(new SocketTimeoutException(), "GetVolume").contains("Zeitüberschreitung"));
             check(s.changeVolume(1) == 21 && vol.get() == 21);
             check(s.changeVolume(-1) == 20 && vol.get() == 20);
             vol.set(100); check(s.changeVolume(1) == 100);

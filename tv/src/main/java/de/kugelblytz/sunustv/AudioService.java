@@ -120,7 +120,7 @@ public final class AudioService extends Service {
                     failures = 0;
                 }
                 if (failures > 0) {
-                    status = "Verbinde erneut … " + failures + "/4";
+                    status = reason + " · Neuer Versuch " + failures + "/4";
                     Thread.sleep(1500L << (failures - 1));
                 }
                 if (cancelled) break;
@@ -129,6 +129,7 @@ public final class AudioService extends Service {
                 PcmServer server = null;
                 Capture audio = null;
                 boolean linked = false;
+                String step = "Geräteinfo";
                 try {
                     lamp = Speaker.resolve(p.getString("ip", ""), id);
                     if (cancelled || standby) continue;
@@ -137,6 +138,7 @@ public final class AudioService extends Service {
                         break;
                     }
                     p.edit().putString("ip", lamp.ip.getHostAddress()).apply();
+                    step = "WAV-Server auf der Box";
                     current = server = new PcmServer(lamp.ip);
                     capture = audio = new Capture(server);
                     if (standby || cancelled || audio.cancelled()) continue;
@@ -155,8 +157,10 @@ public final class AudioService extends Service {
                         break;
                     }
                     if (cancelled || standby || audio.cancelled()) continue;
-                    lamp.play(server.url);
+                    step = "Wiedergabestart";
+                    status = "Lampe startet die Wiedergabe …";
                     linked = true;
+                    lamp.play(server.url);
                     previousUrl = server.url;
                     long since = System.nanoTime();
                     while (!cancelled && !standby) {
@@ -171,8 +175,11 @@ public final class AudioService extends Service {
                             reason = "Aufnahme beendet. Freigabe oder ADB prüfen.";
                             break;
                         }
-                        if (lamp.stopped() || now - Math.max(since, server.lastWrite) > 9_000_000_000L)
-                            throw new IOException("Stream disconnected");
+                        String transport = lamp.transportState();
+                        if ("STOPPED".equals(transport) && now - since > 5_000_000_000L)
+                            throw new Speaker.Problem(server.lastWrite == 0 ? "Sonos STOPPED · Kein Abruf" : "Sonos STOPPED · Abruf beendet", true);
+                        if (now - Math.max(since, server.lastWrite) > 15_000_000_000L)
+                            throw new Speaker.Problem(server.lastWrite == 0 ? "Lampe ruft den Stream nicht ab" : "Stream zur Lampe unterbrochen", true);
                         if (now - since > 30_000_000_000L) failures = 0;
                         status = server.lastWrite == 0 ? "Warte auf Abruf durch die Lampe …" :
                                 audio.lastSound != 0 && now - audio.lastSound < 3_000_000_000L
@@ -182,7 +189,8 @@ public final class AudioService extends Service {
                     break;
                 } catch (IOException error) {
                     failures++;
-                    reason = "Lampe oder Stream nicht erreichbar. Heimnetz prüfen.";
+                    reason = Speaker.explain(error, step);
+                    if (error instanceof Speaker.Problem problem && !problem.retry) break;
                 } finally {
                     if (server != null) server.close();
                     current = null;

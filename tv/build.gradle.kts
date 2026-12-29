@@ -20,11 +20,11 @@ android {
     namespace = "de.kugelblytz.sunustv"
     compileSdk = 37
     defaultConfig {
-        applicationId = "de.kugelblytz.sunustv"
+        applicationId = "de.kugelblytz.sunustv.test2"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-test"
+        versionCode = 2
+        versionName = "0.1.1-test"
     }
     sourceSets["main"].apply {
         java.srcDir(shared.resolve("java"))

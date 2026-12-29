@@ -50,18 +50,20 @@ final class Speaker {
     }
 
     static Speaker resolve(String saved, String id) throws IOException {
-        if (id.isEmpty()) throw new IOException();
+        if (id.isEmpty()) throw new Problem("Keine Lampe ausgewählt", false);
+        IOException issue = new Problem("Gespeicherte Lampe nicht gefunden", true);
         if (saved.matches("[0-9.]{7,15}")) {
             try {
                 InetAddress ip = InetAddress.getByName(saved);
                 if (ip.isSiteLocalAddress()) {
                     Speaker candidate = describe(ip, 1400);
                     if (candidate.id.equals(id)) return candidate;
+                    issue = new Problem("Andere Gerätekennung · Lampe neu wählen", false);
                 }
-            } catch (IOException ignored) {}
+            } catch (IOException e) { issue = e; }
         }
         for (Speaker s : discover()) if (s.id.equals(id)) return s;
-        throw new IOException("Lamp not found");
+        throw issue;
     }
 
     static Speaker describe(InetAddress ip, int port) throws IOException {
@@ -75,12 +77,12 @@ final class Speaker {
     }
 
     void verify() throws IOException {
-        if (!id.equals(describe(ip, port).id)) throw new IOException("Speaker changed");
+        if (!id.equals(describe(ip, port).id)) throw new Problem("Andere Gerätekennung · Lampe neu wählen", false);
     }
 
     int volume() throws IOException {
         String value = field(request(VOLUME, "GetVolume", MASTER), "CurrentVolume");
-        if (!value.matches("[0-9]{1,3}") || Integer.parseInt(value) > 100) throw new IOException();
+        if (!value.matches("[0-9]{1,3}") || Integer.parseInt(value) > 100) throw new Problem("GetVolume · Wert ungültig", false);
         return Integer.parseInt(value);
     }
 
@@ -94,16 +96,67 @@ final class Speaker {
 
     void play(String url) throws IOException {
         verify();
-        request(AV, "SetAVTransportURI", "<CurrentURI>" + url + "</CurrentURI><CurrentURIMetaData/>");
-        request(AV, "Play", "<Speed>1</Speed>");
+        request(AV, "SetAVTransportURI", "<CurrentURI>" + url + "</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>");
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+        try {
+            request(AV, "Play", "<Speed>1</Speed>");
+        } catch (Problem e) {
+            // Some devices acknowledge Play only when buffering is complete.
+            if (!(e.getCause() instanceof SocketTimeoutException) || !owns(url)) throw e;
+            String state = transportState();
+            if (!"PLAYING".equals(state) && !"TRANSITIONING".equals(state)) throw e;
+        }
     }
 
     boolean owns(String url) throws IOException {
         return url.equals(field(request(AV, "GetMediaInfo", ""), "CurrentURI"));
     }
 
-    boolean stopped() throws IOException {
-        return "STOPPED".equals(field(request(AV, "GetTransportInfo", ""), "CurrentTransportState"));
+    String transportState() throws IOException {
+        return field(request(AV, "GetTransportInfo", ""), "CurrentTransportState");
+    }
+
+    static final class Problem extends IOException {
+        final boolean retry;
+        Problem(String description, boolean retry) { this(description, retry, null); }
+        Problem(String description, boolean retry, Throwable cause) {
+            super(description, cause);
+            this.retry = retry;
+        }
+    }
+
+    // Only controlled labels and numeric status codes reach the TV. No raw network messages.
+    static String explain(Exception e, String step) {
+        if (e instanceof Problem) return e.getMessage();
+        if (e instanceof SocketTimeoutException) return step + " · Zeitüberschreitung";
+        if (e instanceof ConnectException) return step + " · Verbindung abgelehnt";
+        if (e instanceof NoRouteToHostException) return step + " · Kein Netzwerkweg";
+        if (e instanceof SecurityException) return step + " · Zugriff verweigert";
+        if (e instanceof SocketException) return step + " · Netzwerkfehler";
+        return step + " · Antwort nicht lesbar";
+    }
+
+    private static Problem rejected(String step, int status, InputStream error) {
+        String code = "";
+        if (error != null) {
+            try (InputStream in = error) {
+                String text = read(in, 16384);
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                        "<(?:[A-Za-z0-9_]+:)?errorCode>[ ]*([0-9]{1,6})[ ]*</").matcher(text);
+                if (m.find()) code = " · UPnP " + m.group(1);
+            } catch (IOException ignored) {}
+        }
+        return new Problem(step + " · HTTP " + status + code, code.isEmpty() && status >= 500);
+    }
+
+    private static String read(InputStream in, int limit) throws IOException {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        byte[] b = new byte[4096];
+        for (int n; (n = in.read(b)) != -1;) {
+            if (data.size() + n > limit) throw new IOException("Response too large");
+            data.write(b, 0, n);
+        }
+        return data.toString("UTF-8");
     }
 
     void stopIfOwned(String url) throws IOException {
@@ -115,8 +168,10 @@ final class Speaker {
         String path = service.isEmpty() ? "/xml/device_description.xml" : "/MediaRenderer/" + service + "/Control";
         HttpURLConnection c = (HttpURLConnection) new URL("http", ip.getHostAddress(), port, path).openConnection(Proxy.NO_PROXY);
         c.setInstanceFollowRedirects(false);
-        c.setConnectTimeout(1400);
-        c.setReadTimeout(1800);
+        String step = service.isEmpty() ? "Geräteinfo" : action;
+        c.setConnectTimeout(4000);
+        c.setReadTimeout("Play".equals(action) ? 20000 : 8000);
+        c.setRequestProperty("Connection", "close");
         try {
             if (!service.isEmpty()) {
                 String urn = "urn:schemas-upnp-org:service:" + service + ":1";
@@ -124,36 +179,39 @@ final class Speaker {
                 c.setDoOutput(true);
                 c.setRequestProperty("SOAPACTION", "\"" + urn + "#" + action + "\"");
                 c.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"");
-                byte[] body = ("<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+                byte[] body = ("<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+                        "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
                         "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:" + action +
                         " xmlns:u=\"" + urn + "\"><InstanceID>0</InstanceID>" + args + "</u:" + action +
                         "></s:Body></s:Envelope>").getBytes(StandardCharsets.UTF_8);
-                c.setFixedLengthStreamingMode(body.length);
+                // Buffer the small SOAP request, matching the original Sunus client.
                 try (OutputStream out = c.getOutputStream()) { out.write(body); }
             }
-            if (c.getResponseCode() != 200) throw new IOException("Sonos request failed");
+            int status = c.getResponseCode();
+            if (status < 200 || status >= 300) throw rejected(step, status, c.getErrorStream());
             try (InputStream in = c.getInputStream()) {
-                ByteArrayOutputStream data = new ByteArrayOutputStream();
-                byte[] b = new byte[4096];
-                for (int n; (n = in.read(b)) != -1;) {
-                    if (data.size() + n > 262144) throw new IOException("Response too large");
-                    data.write(b, 0, n);
-                }
-                String xml = data.toString("UTF-8");
-                if (xml.contains("<!DOCTYPE") || xml.indexOf(0) >= 0) throw new IOException("Unsafe XML");
+                String xml = read(in, 262144);
+                if (xml.startsWith("\uFEFF")) xml = xml.substring(1);
+                xml = xml.trim();
+                if (xml.contains("<!DOCTYPE") || xml.indexOf(0) >= 0) throw new Problem(step + " · Ungültiges XML", false);
+                if (xml.isEmpty() && Set.of("Play", "Stop", "SetVolume", "SetAVTransportURI").contains(action))
+                    return null;
                 DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
                 factory.setNamespaceAware(true);
                 factory.setExpandEntityReferences(false);
                 return factory.newDocumentBuilder().parse(new org.xml.sax.InputSource(new StringReader(xml)));
             }
+        } catch (Problem p) {
+            throw p;
         } catch (Exception e) {
-            throw new IOException("Invalid Sonos response", e);
+            throw new Problem(explain(e, step), e instanceof IOException, e);
         } finally { c.disconnect(); }
     }
 
     private static String field(Document xml, String name) throws IOException {
-        Node node = xml.getElementsByTagNameNS("*", name).item(0);
-        if (node == null) throw new IOException("Missing " + name);
+        Node node = xml.getElementsByTagName(name).item(0);
+        if (node == null) node = xml.getElementsByTagNameNS("*", name).item(0);
+        if (node == null) throw new Problem("Sonos-Antwort · " + name + " fehlt", false);
         return node.getTextContent().trim();
     }
 }
